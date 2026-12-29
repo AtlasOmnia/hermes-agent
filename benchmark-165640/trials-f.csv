@@ -1,0 +1,5 @@
+order,task,block,arm,passed,external_timeout,internal_deadline,watchdog,cli_exit,seconds,first_nonempty_s,reported_usd
+1,tune-mjcf,3,F,0,0,1,0,1,866.27,83.04,0.015704495
+2,gcode-to-text,2,F,0,0,1,0,1,865.60,258.00,0.020150405
+3,tune-mjcf,4,F,1,0,1,0,1,865.38,265.10,0.0151825025
+4,gcode-to-text,4,F,0,0,1,0,1,865.41,228.84,0.02564076
