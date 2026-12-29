@@ -1,0 +1,9 @@
+order,task,block,arm,passed,external_timeout,internal_deadline,cli_exit,seconds,first_nonempty_s,reported_usd
+1,tune-mjcf,3,E,0,0,1,1,865.29,686.34,0.0105428525
+2,gcode-to-text,2,E,0,1,0,137,900.15,,0.0206669175
+3,tune-mjcf,4,E,1,0,0,0,788.69,76.47,0.01574709
+4,gcode-to-text,4,E,0,1,0,137,900.07,,0.018782705
+5,tune-mjcf,2,E,1,0,1,1,866.47,170.39,0.01150835
+6,gcode-to-text,1,E,0,1,0,137,900.01,,0.02633179
+7,tune-mjcf,1,E,0,0,1,1,865.29,167.13,0.0169477675
+8,gcode-to-text,3,E,0,1,0,137,900.07,,0.0208419525
