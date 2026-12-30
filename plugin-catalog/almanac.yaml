@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT
+# Copyright 2026 AtlasOmnia
+name: almanac
+title: "Almanac"
+repo: https://github.com/AtlasOmnia/almanac
+subdir: Bridge/almanac
+sha: "39a49e685fb8fba67e07422b66f71c351ec6691a"
+version: "0.4.6"
+description: >-
+  Almanac by Atlas Omnia — see and change your Mac's calendar from Hermes. A Calendar page for Hermes
+  Desktop, plus 9 agent tools to look up events and reminders, find free time, propose changes and
+  attach files. Needs a Mac running Hermes and the separate free Almanac app, which is not signed by an
+  Apple-registered developer or checked by Apple; Hermes does not install it.
+  Disclosure — the plugin can read every calendar and reminder list the Almanac app is allowed to see,
+  including synced work calendars, without asking. What the agent reads goes to your model provider.
+  Agent changes ask you first and are refused when approvals are off or nobody can answer; an Always or
+  session answer covers later changes of the same kind. Changes you make on the Calendar page do not go
+  through agent approval. Changes sync through your calendar accounts and may reach invitees. Anyone
+  signed in to your Hermes can use the page and download attached files. Attached files are copied
+  unencrypted to ~/Library/Application Support/Almanac. Each request starts the Almanac app with macOS
+  open. The app may send addresses to Apple Maps for travel times. No telemetry or self-updater.
+  Independent; not affiliated with Apple or Nous Research.
+maintainer: AtlasOmnia
+tier: community
+category: desktop
+requires_hermes: ">=1.0.0"
+docs_url: https://github.com/AtlasOmnia/almanac/tree/39a49e685fb8fba67e07422b66f71c351ec6691a/Bridge/almanac#readme
+readme: true
+platforms: [macos]
+screenshots:
+  - https://raw.githubusercontent.com/AtlasOmnia/almanac/39a49e685fb8fba67e07422b66f71c351ec6691a/docs/calendar-panel.png
+known_issues:
+  - Does nothing until the separate Almanac app is installed on the same Mac and allowed to use Calendars and Reminders.
+  - macOS blocks the app the first time you open it, because it is not notarized. The README explains how to allow it.
+  - After installing, switch on the plugin's Desktop page; Hermes keeps new plugin pages off until you do.
+  - The screenshot shows the real page with made-up events, in a test page outside Hermes.
+capabilities:
+  provides_tools:
+    - almanac_lookup
+    - almanac_find_time
+    - almanac_event_create
+    - almanac_event_update
+    - almanac_event_delete
+    - almanac_reminder_create
+    - almanac_reminder_change
+    - almanac_attachment_add
+    - almanac_attachment_remove
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []
