@@ -41,6 +41,14 @@ def wait_window(timeout: int | None) -> tuple[int, str | None]:
     return seconds, None
 
 
+def wait_advice(notifies: bool) -> str:
+    """What to do after a wait window elapses. A spent run budget rules out another wait."""
+    if not cap_tool_wait(1):
+        return " Run budget nearly exhausted: finish with this output instead of waiting again."
+    # Only the caller-facing policy knows whether an exit message can reach this turn.
+    return "" if notifies else " Poll again later or wait again for the result."
+
+
 def process_deadline_floor(args: dict) -> float | None:
     """Only ``wait`` blocks; it mirrors :meth:`ProcessRegistry.wait` — the requested window
     clamped by ``TERMINAL_TIMEOUT``, or that default when none was requested."""

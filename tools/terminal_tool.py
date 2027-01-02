@@ -1486,11 +1486,10 @@ def _bounded_pre_exec_block(command: str, *, env: Any, plan: _ExecPlan, workdir:
     """:func:`_pre_exec_block` under the command's deadline (its psutil probe has wedged for an hour, #111922); no verdict
     fails CLOSED. ``env=None`` (a sandbox not started yet) is guarded through a cwd-only stand-in; /stop still reaches it."""
     env = SimpleNamespace(cwd=plan.cwd, host_cwd=plan.host_cwd) if env is None else env
-    timeout = max(plan.effective_timeout, _PRE_EXEC_GUARD_MIN_TIMEOUT_S)
-    if budgeted:
-        timeout = cap_tool_wait(timeout)
-        if timeout <= 0:
-            raise _Rejected(_error_json("Run budget nearly exhausted. Command not run.", exit_code=124))
+    allowed = max(plan.effective_timeout, _PRE_EXEC_GUARD_MIN_TIMEOUT_S)
+    timeout = cap_tool_wait(allowed) if budgeted else allowed
+    if timeout <= 0:
+        raise _Rejected(_error_json("Run budget nearly exhausted. Command not run.", exit_code=124))
     token = acting_for_tid.set(threading.current_thread().ident)
     try:
         bounded = run_bounded_sync(lambda: _pre_exec_block(command, env=env, env_type=plan.env_type, cwd=plan.cwd,
@@ -1498,9 +1497,10 @@ def _bounded_pre_exec_block(command: str, *, env: Any, plan: _ExecPlan, workdir:
                                    timeout, label="terminal.pre-exec-guard")
     finally:
         acting_for_tid.reset(token)
-    if bounded.timed_out:
-        raise _Rejected(_error_json(f"Terminal pre-execution guard did not finish within {timeout}s (process-identity "
-                                    "probe wedged); the command was not run. Retry the call.", status="error"))
+    if bounded.timed_out:  # cut short by the run budget, a retry would have even less time
+        raise _Rejected(_error_json("Run budget nearly exhausted. Command not run.", exit_code=124) if timeout < allowed else _error_json(
+            f"Terminal pre-execution guard did not finish within {timeout}s (process-identity "
+            "probe wedged); the command was not run. Retry the call.", status="error"))
 
 
 def _acquire_env(plan: _ExecPlan, task_id: Optional[str]) -> Any:
@@ -1778,8 +1778,8 @@ def terminal_tool(
             # Pre-exec security checks (floors + dangerous command detection);
             # force: the caller already vetted the command; the floor still runs.
             verdict = _run_approval_guards(command, env_type, plan.config, force=force)
-            if env is None:  # the stand-in had no backend to read a script the command names from; read it now
-                env = _acquire_env(plan, task_id)
+            if env is None:  # no backend yet to read a script the command names; with no budget left, the guard refuses
+                env = None if budgeted and cap_tool_wait(1) <= 0 else _acquire_env(plan, task_id)
                 _bounded_pre_exec_block(command, env=env, plan=plan, workdir=workdir, session_key=cwd_key, budgeted=budgeted)
 
             pty_disabled = pty and _command_requires_pipe_stdin(command)

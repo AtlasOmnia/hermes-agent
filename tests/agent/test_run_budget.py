@@ -22,7 +22,8 @@ Covers:
    (``agent.agent_init._normalize_run_budget_seconds``): dormant on
    null/invalid/non-positive input.
 
-4. Blocking terminal commands and process waits leave time for the final turn.
+4. Blocking terminal commands and process waits leave time for the final turn,
+   including cold sandbox starts, Docker recovery retries and the guidance returned.
 """
 
 from __future__ import annotations
@@ -367,6 +368,152 @@ def test_real_local_blocking_controls(monkeypatch, tmp_path, budget, mode):
         if session and not session.exited:
             registry.kill_process(session.id)
         _evict_environment_for_task(task)
+
+
+# Approval can outlast the allowance. Creating a cold sandbox afterwards would block
+# on an image pull or container start that no command timeout covers.
+@pytest.mark.parametrize(("approval_delay", "started"), [(0, True), (8, True), (20, False)])
+def test_cold_sandbox_is_not_started_after_the_cutoff(monkeypatch, tmp_path, approval_delay, started):
+    from unittest.mock import Mock
+    from tests.agent.test_run_agent import _mock_assistant_msg, _mock_tool_call
+    from tools import terminal_tool
+
+    agent = _make_agent(tmp_path, monkeypatch, run_budget_seconds=100, enabled_toolsets=["terminal"])
+    monkeypatch.setattr(time, "time", lambda: 1000.0)
+    agent._run_budget_started_at = time.time() - 75
+    env = Mock(host_cwd=None, cwd=str(tmp_path))
+    env.execute.return_value = {"output": "done", "returncode": 0}
+    acquire = Mock(return_value=env)
+    monkeypatch.setattr(terminal_tool, "_env_before_consent", lambda *_: None)
+    monkeypatch.setattr(terminal_tool, "_acquire_env", acquire)
+
+    def approve(*args, **kwargs):
+        monkeypatch.setattr(time, "time", lambda: 1000.0 + approval_delay)
+        return terminal_tool._ApprovalVerdict(approved_run=True)
+
+    monkeypatch.setattr(terminal_tool, "_run_approval_guards", approve)
+    call = _mock_tool_call("terminal", json.dumps({"command": "echo done", "timeout": 60}))
+    messages = []
+    agent._execute_tool_calls_sequential(_mock_assistant_msg(tool_calls=[call]), messages, "budget-test")
+
+    assert acquire.call_count == int(started)
+    if started:
+        assert env.execute.call_args.kwargs["timeout"] == 20 - approval_delay
+    else:
+        env.execute.assert_not_called()
+        assert "run budget" in messages[-1]["content"].lower()
+
+
+@pytest.mark.parametrize(("deadline", "recovery", "recreated", "timeouts"), [
+    (1020.0, 8, True, [20, 12]),
+    (1020.0, 30, True, [20]),
+    (1000.5, 0, False, [20]),
+    (None, 30, True, [20, 20]),
+])
+def test_docker_recovery_retry_uses_the_time_left(monkeypatch, deadline, recovery, recreated, timeouts):
+    from unittest.mock import Mock
+    from terminal_backends.docker import DockerEnvironment
+    from terminal_backends.environment import BaseEnvironment
+    from tools.context import tool_wait_deadline
+
+    seen = []
+
+    def execute(self, command, cwd="", **kwargs):
+        seen.append(kwargs["timeout"])
+        if len(seen) == 1:
+            return {"output": "Error response from daemon: No such container: gone", "returncode": 1}
+        return {"output": "done", "returncode": 0}
+
+    def recreate():
+        monkeypatch.setattr(time, "time", lambda: 1000.0 + recovery)
+        return True
+
+    monkeypatch.setattr(BaseEnvironment, "execute", execute)
+    monkeypatch.setattr(time, "time", lambda: 1000.0)
+    env = object.__new__(DockerEnvironment)
+    env._persist_across_processes = True
+    env._recreate_container = Mock(side_effect=recreate)
+    token = tool_wait_deadline.set(deadline)
+    try:
+        result = env.execute("echo done", timeout=20)
+    finally:
+        tool_wait_deadline.reset(token)
+
+    assert seen == timeouts
+    assert env._recreate_container.call_count == int(recreated)
+    if len(timeouts) == 2:
+        assert result == {"output": "done", "returncode": 0}
+    elif recreated:
+        assert result["returncode"] == 124 and "run budget" in result["output"].lower()
+    else:
+        assert "No such container" in result["output"]
+
+
+@pytest.mark.parametrize("budget", [100, None])
+def test_guard_cut_short_by_the_budget_does_not_advise_a_retry(monkeypatch, tmp_path, budget):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from tests.agent.test_run_agent import _mock_assistant_msg, _mock_tool_call
+    from tools import terminal_tool
+
+    agent = _make_agent(tmp_path, monkeypatch, run_budget_seconds=budget, enabled_toolsets=["terminal"])
+    monkeypatch.setattr(time, "time", lambda: 1000.0)
+    agent._run_budget_started_at = time.time() - 75
+    env = Mock(host_cwd=None, cwd=str(tmp_path))
+    monkeypatch.setattr(terminal_tool, "_acquire_env", lambda *_: env)
+    allowed = []
+
+    def wedged(fn, timeout, **kwargs):
+        allowed.append(timeout)
+        return SimpleNamespace(timed_out=True)
+
+    monkeypatch.setattr(terminal_tool, "run_bounded_sync", wedged)
+    call = _mock_tool_call("terminal", json.dumps({"command": "echo done", "timeout": 60}))
+    messages = []
+    agent._execute_tool_calls_sequential(_mock_assistant_msg(tool_calls=[call]), messages, "budget-test")
+
+    content = messages[-1]["content"]
+    env.execute.assert_not_called()
+    assert allowed == [20 if budget else 60]
+    assert ("run budget" in content.lower()) == (budget is not None)
+    assert ("Retry the call" in content) == (budget is None)
+
+
+@pytest.mark.parametrize(("elapsed", "notify", "spent"), [
+    (96, False, True),
+    (96, True, True),
+    (75, False, False),
+])
+def test_spent_budget_never_advises_another_wait(monkeypatch, tmp_path, elapsed, notify, spent):
+    from types import SimpleNamespace
+    from terminal_backends import process_registry as pr
+    from tests.agent.test_run_agent import _mock_assistant_msg, _mock_tool_call
+    from tools import process_registry_wait_policy
+
+    agent = _make_agent(tmp_path, monkeypatch, run_budget_seconds=100, enabled_toolsets=["terminal"])
+    monkeypatch.setattr(time, "time", lambda: 1000.0)
+    agent._run_budget_started_at = time.time() - elapsed
+    monkeypatch.setenv("TERMINAL_TIMEOUT", "60")
+    session = pr.ProcessSession(id="proc_spent", command="build", task_id="budget-test", output_buffer="partial")
+    session.notify_on_complete = notify
+    monkeypatch.setitem(pr.process_registry._running, session.id, session)
+    monkeypatch.setattr(process_registry_wait_policy, "_state", {})
+    waited = 0.0
+
+    def advance(timeout):
+        nonlocal waited
+        waited += timeout
+
+    monkeypatch.setattr(pr, "time", SimpleNamespace(monotonic=lambda: waited, time=time.time))
+    monkeypatch.setattr(session._completion_event, "wait", advance)
+    call = _mock_tool_call("process_manage", json.dumps({"action": "wait", "session_id": session.id}))
+    messages = []
+    agent._execute_tool_calls_concurrent(_mock_assistant_msg(tool_calls=[call]), messages, "budget-test")
+
+    content = messages[-1]["content"]
+    assert "partial" in content and "process_running" in content
+    assert ("instead of waiting again" in content) == spent
+    assert ("wait again for the result" in content or "wait again if you need" in content) != spent
 
 
 # ── wrap-up injection one-time-ness ────────────────────────────────────────

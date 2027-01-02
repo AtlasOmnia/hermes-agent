@@ -19,6 +19,8 @@ from __future__ import annotations
 import logging
 import threading
 
+from tools.context import cap_tool_wait
+
 logger = logging.getLogger(__name__)
 
 _PROMOTE_AFTER = 2
@@ -206,6 +208,8 @@ def _finite_turn_reserves(registry, session, task_id) -> bool:
 
 def _add_wait_guidance(registry, session, result: dict, task_id) -> None:
     """A notification flag is not proof that the waiting agent receives the exit."""
+    if not cap_tool_wait(1):  # the registry already said the run budget is spent: never advise another wait
+        return
     delivers = _can_deliver_completion() and _caller_receives_completion(session) and (
         not finite_turn_delivers_completions() or _finite_turn_reserves(registry, session, task_id))
     advice = (" You will be notified on exit — do other work instead of waiting again." if delivers

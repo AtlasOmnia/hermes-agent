@@ -49,8 +49,7 @@ from terminal_backends.process_registry_results import (
 from terminal_backends.process_registry_env_log import (
     fallback_exit_code, log_delta_command, parse_log_delta_reply, unreachable_tick)
 from terminal_backends.process_registry_wsl import _is_wsl_launcher_command
-from terminal_backends.process_registry_wait import ProcessLingerMixin, wait_window
-from tools.context import cap_tool_wait
+from terminal_backends.process_registry_wait import ProcessLingerMixin, wait_advice, wait_window
 from terminal_backends.process_stdin.command_check import checked
 from tools.process_registry_stdin import send_pty_eof, write_pty
 
@@ -1613,9 +1612,7 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
             f"Wait window of {effective_timeout}s elapsed — the process is still running. This is not an error.")
         if session.started_at:
             base_note += f" Uptime: {int(time.time() - session.started_at)}s."
-        # Only the caller-facing policy knows whether an exit message can reach this turn.
-        if not session.notify_on_complete and cap_tool_wait(1):
-            base_note += " Poll again later or wait again for the result."
+        base_note += wait_advice(session.notify_on_complete)
         result["timeout_note"] = f"{timeout_note}. {base_note}" if timeout_note else base_note
         return result
 

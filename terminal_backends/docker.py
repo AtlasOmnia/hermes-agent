@@ -38,6 +38,7 @@ from terminal_backends.docker_mount_guard import cwd_bind_refusal, host_cwd_moun
 from terminal_backends.docker_ownership import (
     hand_back_sandbox_files, reclaim_sandbox_files, strip_sandbox_privileges)
 from terminal_backends.path_utils import sanitize_task_id_for_path
+from tools.context import cap_tool_wait
 from terminal_backends.remote_common import (
     COMMAND_ENV_VAR, bash_argv, bash_env_argv, client_env_with, exec_group_kill_script, launch_remote_kill,
     load_hermes_env_vars, prepend_unset, record_exec_group, resolve_passthrough_env, run_capture)
@@ -1292,9 +1293,21 @@ class DockerEnvironment(BaseEnvironment):
             result.get("returncode", 0) != 0
             and self._is_container_gone(result.get("output", ""))
             and self._persist_across_processes
+            and self._run_budget_allows_retry(kwargs)
             and self._recreate_container()):
+            # Recreation can take minutes, so the retry gets only what the run has left.
+            if not self._run_budget_allows_retry(kwargs):
+                return {"output": "Run budget nearly exhausted. Command not run after container recovery.", "returncode": 124}
             result = super().execute(command, cwd, **kwargs)
         return result
+
+    @staticmethod
+    def _run_budget_allows_retry(kwargs: dict) -> bool:
+        """Shrink an explicit timeout to the run's remaining time. Zero would mean the backend default."""
+        if not kwargs.get("timeout"):
+            return True
+        kwargs["timeout"] = cap_tool_wait(kwargs["timeout"])
+        return kwargs["timeout"] > 0
 
     @staticmethod
     def _storage_opt_supported() -> bool:
