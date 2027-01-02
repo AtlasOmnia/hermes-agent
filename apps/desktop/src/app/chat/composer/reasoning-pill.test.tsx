@@ -83,6 +83,30 @@ describe('ReasoningPill', () => {
     expect(pillText('')).toBe('Med')
   })
 
+  it('says Auto when nothing sets a level, instead of naming the library default (#137378)', () => {
+    const pill = (reasoningEffort: string, configuredEffort?: string) => {
+      const { unmount } = render(
+        <SessionViewProvider value={tileView(reasoningEffort)}>
+          <ReasoningPill disabled={false} model={modelState({ configuredEffort })} />
+        </SessionViewProvider>
+      )
+
+      const button = screen.getByTestId('reasoning-pill')
+      const seen = { label: button.getAttribute('aria-label'), text: button.textContent }
+      unmount()
+
+      return seen
+    }
+
+    // No chat level, no model override, no profile default: no level is sent.
+    expect(pill('')).toEqual({ label: 'Effort: Auto', text: 'Auto' })
+    // Any of the three still names its level.
+    expect(pill('low').text).toBe('Low')
+    expect(pill('', 'high').text).toBe('High')
+    $defaultReasoningEffort.set('xhigh')
+    expect(pill('').text).toBe('XHigh')
+  })
+
   it('shows a clamped pick as what the route sends, never as a distinct level (#61634)', () => {
     // The gateway says this route clamps `ultra` to `max`: compact "Ultra→Max".
     const { unmount } = render(
@@ -354,5 +378,63 @@ describe('ReasoningPill', () => {
     )
 
     expect(classicRender.baseElement.querySelector('[data-slot="reasoning-menu-context"]')).toBeNull()
+  })
+
+  // #137378 through the real menu and controller: the gateway refuses an empty level, so giving a
+  // picked level up goes out as its `reset`, and a model with its own level offers no Auto at all.
+  it('sends the gateway reset when Auto is picked over a level in the reasoning menu', async () => {
+    const options = (configured_effort?: string) => ({
+      providers: [
+        {
+          capabilities: { 'claude-sonnet-4-6': { can_disable_reasoning: true, configured_effort, reasoning: true } },
+          models: ['claude-sonnet-4-6'],
+          name: 'Anthropic',
+          slug: 'anthropic'
+        }
+      ]
+    })
+
+    let modelOptions = options()
+
+    const requestSpy = vi.fn(async (method: string, _params?: Record<string, unknown>) =>
+      method === 'model.options' ? modelOptions : {}
+    )
+
+    const requestGateway = <T,>(method: string, params?: Record<string, unknown>) =>
+      requestSpy(method, params) as Promise<T>
+
+    const menu = () =>
+      render(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider configClient={null} initialLocale="en">
+            <SessionViewProvider value={{ ...tileView('high'), $model: atom('claude-sonnet-4-6') }}>
+              <DropdownMenu modal={false} open>
+                <DropdownMenuContent>
+                  <ReasoningMenuPanel onSelectModel={vi.fn()} requestGateway={requestGateway} />
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </SessionViewProvider>
+          </I18nProvider>
+        </QueryClientProvider>
+      )
+
+    const first = menu()
+
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Auto' }))
+    await waitFor(() =>
+      expect(requestSpy).toHaveBeenCalledWith('config.set', {
+        key: 'reasoning',
+        session_id: 'tile-runtime',
+        value: 'reset'
+      })
+    )
+    first.unmount()
+    queryClient.clear()
+
+    modelOptions = options('low')
+    menu()
+    // Once the catalog reports the model's own level, Auto is no choice here.
+    await waitFor(() => expect(screen.queryByRole('menuitemradio', { name: 'Auto' })).toBeNull())
+    expect(screen.getByRole('menuitemradio', { name: 'High' }).getAttribute('aria-checked')).toBe('true')
   })
 })

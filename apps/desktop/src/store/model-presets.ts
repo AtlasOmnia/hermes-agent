@@ -78,6 +78,8 @@ export function setModelPreset(provider: string, model: string, patch: ModelPres
     [key]: {
       ...$modelPresets.get()[key],
       ...patch,
+      // Auto ('') is no remembered level: the model follows its default again, like a row never edited.
+      ...(patch.effort === '' ? { effort: undefined } : {}),
       ...(tier !== undefined ? { serviceTier: tier, fast: tier !== 'normal' } : {})
     }
   }
@@ -106,7 +108,9 @@ const OPTIONS = {
     preset: (effort: string): ModelPreset => ({ effort }),
     pick: { propose: proposeComposerReasoningEffort, set: setComposerReasoningEffort },
     key: 'reasoning',
-    word: (effort: string) => effort
+    // Auto ('') unpins the chat's level. The gateway's word for that is `reset`; it refuses an empty value.
+    word: (effort: string) => effort || 'reset',
+    label: (effort: string) => effort || translateNow('shell.modelOptions.auto')
   },
   speed: {
     mirror: () => $currentServiceTier.get() || ($currentFastMode.get() ? 'priority' : 'normal'),
@@ -119,7 +123,8 @@ const OPTIONS = {
     preset: (tier: string): ModelPreset => ({ fast: tier !== 'normal', serviceTier: tier }),
     pick: composerSpeed,
     key: 'fast',
-    word: (tier: string) => (tier === 'priority' ? 'fast' : tier)
+    word: (tier: string) => (tier === 'priority' ? 'fast' : tier),
+    label: (tier: string) => (tier === 'priority' ? 'fast' : tier)
   }
 } as const
 
@@ -133,6 +138,19 @@ interface OptionWrite {
   sessionId: null | string
   /** `optionOwner` of the chat. */
   scope?: string
+}
+
+/** Whether an edit goes to the gateway. Never without a session: `config.set` would then rewrite the profile's
+ *  own default. Nor for a model that comes with no level, picked on a chat that holds none: there is nothing to
+ *  unpin. A level the user gives up by hand (Auto) is always sent. */
+function isSent(
+  sessionId: null | string,
+  dimension: keyof typeof OPTIONS,
+  inherited: boolean | undefined,
+  value: string,
+  before: string
+): sessionId is string {
+  return Boolean(sessionId) && !(dimension === 'effort' && inherited && !value && !before)
 }
 
 /** Every effort or speed edit goes through here. It is shown and sent at once, and the gateway runs one chat's
@@ -172,8 +190,7 @@ async function writeOption(
   const picked = ctx.inherited ? '' : value
   show(value)
 
-  // Never `config.set` without a session: that rewrites the profile's own default.
-  if (!sessionId) {
+  if (!isSent(sessionId, dimension, ctx.inherited, value, before)) {
     if (primary) {
       option.pick.set(picked)
     }
@@ -199,7 +216,7 @@ async function writeOption(
       notify({
         id: `model-pick-deferred-${sessionId}`,
         kind: 'info',
-        message: translateNow('shell.modelMenu.pickDeferred', word)
+        message: translateNow('shell.modelMenu.pickDeferred', option.label(value))
       })
     }
 

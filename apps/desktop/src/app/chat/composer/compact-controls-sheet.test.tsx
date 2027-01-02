@@ -9,7 +9,7 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { $approvalModes } from '@/store/approval-mode'
 import { $repoStatusByCwd } from '@/store/coding-status'
 import { $projectTree, $worktreeDialog } from '@/store/projects'
-import { $currentCwd, $gatewayState, $modelPickerOpen } from '@/store/session'
+import { $currentCwd, $defaultReasoningEffort, $gatewayState, $modelPickerOpen } from '@/store/session'
 
 import { ComposerCompactKeyboardControlsButton, useCompactControlsSheet } from './compact-controls-sheet'
 import { ComposerModelRow } from './controls'
@@ -226,6 +226,22 @@ describe('ComposerCompactControlsSheet (HADESK-369)', () => {
 
     // Keyboard-open 1-tap settings icon also carries a visible non-default approval dot.
     expect(screen.getByTestId('composer-approval-alert-dot')).toBeTruthy()
+  })
+
+  // #137378: the folded summary names the effort like the reasoning pill it replaces.
+  it('says Auto in the summary when nothing sets a level, and the level once one is set', () => {
+    const summary = () => screen.getByTestId('composer-compact-controls-trigger').textContent
+
+    $defaultReasoningEffort.set('')
+    const { unmount } = render(<Harness compactControls />)
+    expect(summary()).toContain('· Auto')
+    expect(summary()).not.toContain('Med')
+    unmount()
+
+    $defaultReasoningEffort.set('high')
+    render(<Harness compactControls />)
+    expect(summary()).toContain('· High')
+    $defaultReasoningEffort.set('')
   })
 
   it('names the project in the summary once the project tree loads after the composer mounted', () => {

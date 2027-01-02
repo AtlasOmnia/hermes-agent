@@ -1,4 +1,4 @@
-import { DEFAULT_REASONING_EFFORT, type ModelOptionsResult } from '@hermes/shared'
+import { type ModelOptionsResult } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
 import { useQuery } from '@tanstack/react-query'
 import { atom } from 'nanostores'
@@ -97,7 +97,8 @@ export function useModelMenuController({
   const currentReasoningEffortWire = useStore(view.$reasoningEffortWire)
   const currentReasoningEffortPending = useStore(view.$reasoningEffortPending)
   const modelPresets = useStore($modelPresets)
-  const profileEffort = useStore($defaultReasoningEffort) || DEFAULT_REASONING_EFFORT
+  // '' stays '': a profile with no level is the inherit state, not Medium (#137378).
+  const profileEffort = useStore($defaultReasoningEffort)
   const touchesPrimary = view.kind === 'primary' && !chatOnly
 
   // Subscribe to the SAME query the menu runs (identical key ⇒ React Query

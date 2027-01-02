@@ -7427,6 +7427,7 @@
     "shell.modelMenu.usageTip",
     "shell.modelMenu.usageUnavailable",
     "shell.modelMenu.usageWindow",
+    "shell.modelOptions.auto",
     "shell.modelOptions.daybreak",
     "shell.modelOptions.daybreakFailed",
     "shell.modelOptions.effort",

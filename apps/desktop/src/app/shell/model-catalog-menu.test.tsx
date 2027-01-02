@@ -1512,7 +1512,8 @@ describe('large-context (-900k) siblings', () => {
     renderMenu({ model: 'gpt-6-sol-900k', provider: 'openai-codex' })
     await openOptions()
 
-    expect(screen.getAllByRole('menuitemradio').map(row => row.textContent)).toEqual(['High'])
+    // Auto leads the levels here: this profile and model set no default (#137378).
+    expect(screen.getAllByRole('menuitemradio').map(row => row.textContent)).toEqual(['Auto', 'High'])
   })
 
   it('keeps a family shown when only its -900k row was kept visible before the fold', async () => {

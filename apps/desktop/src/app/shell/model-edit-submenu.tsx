@@ -13,10 +13,19 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { useI18n } from '@/i18n'
 import { contextBudgetLabel } from '@/lib/context-variant'
-import { isThinkingEnabled, reasoningEffortClamp, resolveReasoningEffort } from '@/lib/reasoning-effort'
+import {
+  inheritsReasoningEffort,
+  isThinkingEnabled,
+  reasoningEffortClamp,
+  resolveReasoningEffort
+} from '@/lib/reasoning-effort'
 
 // Hermes' real reasoning levels live in lib/reasoning-effort; `none` is owned
 // by the Thinking toggle, not the radio.
+
+/** The radio value of the Auto row. Radix matches rows by string, and '' already means
+ *  "no row" (thinking off), so the inherit state needs a value of its own. */
+const AUTO_EFFORT = '__inherit__'
 
 /** The radio's levels: only the model's declared ones when it declares any
  *  (#164122: a template that rejects `medium` never offers it), else all.
@@ -125,6 +134,7 @@ interface ModelEditSubmenuProps {
   /** Present only on models this account's Codex catalog lists for Daybreak. */
   daybreak?: DaybreakControl
   /** What an unset row inherits: the model's configured level, else the profile default.
+   *  '' when neither sets one: the row then offers Auto (no level sent).
    *  Passed in (not read from a store) so this submenu stays pure. */
   defaultEffort: string
   /** This row's effective reasoning effort (live for the active model, else its
@@ -198,14 +208,8 @@ export function ModelOptionsContent({
   const { t } = useI18n()
   const copy = t.shell.modelOptions
 
-  const effortValue = resolveReasoningEffort(effort, defaultEffort)
-  const clamp = reasoningEffortClamp(effortValue, effortWire)
   const thinkingOn = isThinkingEnabled(effort, defaultEffort)
-  const thinkingOnEffort =
-    [defaultEffort, profileEffort].find(level => isThinkingEnabled(level)) ?? DEFAULT_REASONING_EFFORT
   const showThinkingToggle = reasoning && canDisableReasoning !== false
-  const effortChoices = declaredEffortChoices(effortLevels, persistentSupported)
-  const checkedEffort = checkedEffortChoice(effortValue, clamp?.wire, effortChoices)
 
   const setFast = async (enabled: boolean) => {
     if (fastControl.kind === 'variant') {
@@ -251,7 +255,9 @@ export function ModelOptionsContent({
           <Switch
             checked={thinkingOn}
             className="ml-auto"
-            onCheckedChange={checked => onSetOptions({ effort: checked ? thinkingOnEffort : 'none' })}
+            onCheckedChange={checked =>
+              onSetOptions({ effort: checked ? thinkingOnEffort(defaultEffort, profileEffort) : 'none' })
+            }
             size="xs"
           />
         </DropdownMenuItem>
@@ -311,25 +317,82 @@ export function ModelOptionsContent({
         </DropdownMenuItem>
       ) : null}
       {reasoning ? (
-        <>
-          <DropdownMenuSeparator className="mx-0" />
-          <DropdownMenuLabel className={dropdownMenuSectionLabel} data-model-picker-heading="true">
-            {copy.effort}
-          </DropdownMenuLabel>
-          <DropdownMenuRadioGroup onValueChange={value => onSetOptions({ effort: value })} value={checkedEffort}>
-            {effortChoices.map(value => (
-              <DropdownMenuRadioItem
-                className={dropdownMenuRow}
-                key={value}
-                onSelect={event => event.preventDefault()}
-                value={value}
-              >
-                {clamp?.effort === value ? `${copy[value]} (${copy.sendsOnRoute(copy[clamp.wire])})` : copy[value]}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </>
+        <EffortRadio
+          defaultEffort={defaultEffort}
+          effort={effort}
+          effortLevels={effortLevels}
+          effortWire={effortWire}
+          onSetOptions={onSetOptions}
+          persistentSupported={persistentSupported}
+        />
       ) : null}
+    </>
+  )
+}
+
+/** The level Thinking turns on to. Off is no level: the row's default, else the profile's, else
+ *  Medium. A row with no default at all turns back on to Auto ('') instead of pinning Medium (#137378). */
+function thinkingOnEffort(defaultEffort: string, profileEffort: string): string {
+  const level = [defaultEffort, profileEffort].find(value => value && isThinkingEnabled(value))
+
+  return level ?? (inheritsReasoningEffort(defaultEffort) ? '' : DEFAULT_REASONING_EFFORT)
+}
+
+/** The Effort rows. Auto leads them while nothing configures a level for this row (no model
+ *  override, no profile default): then no level is sent and the route decides, which is a
+ *  state of its own and the way back from a picked level (#137378). */
+function EffortRadio({
+  defaultEffort,
+  effort,
+  effortLevels,
+  effortWire,
+  onSetOptions,
+  persistentSupported
+}: Pick<
+  ModelEditSubmenuProps,
+  'defaultEffort' | 'effort' | 'effortLevels' | 'effortWire' | 'onSetOptions' | 'persistentSupported'
+>) {
+  const copy = useI18n().t.shell.modelOptions
+  const effortValue = resolveReasoningEffort(effort, defaultEffort)
+  const clamp = reasoningEffortClamp(effortValue, effortWire)
+  const effortChoices = declaredEffortChoices(effortLevels, persistentSupported)
+  const autoOffered = inheritsReasoningEffort(defaultEffort)
+
+  const checked =
+    autoOffered && inheritsReasoningEffort(effort)
+      ? AUTO_EFFORT
+      : checkedEffortChoice(effortValue, clamp?.wire, effortChoices)
+
+  return (
+    <>
+      <DropdownMenuSeparator className="mx-0" />
+      <DropdownMenuLabel className={dropdownMenuSectionLabel} data-model-picker-heading="true">
+        {copy.effort}
+      </DropdownMenuLabel>
+      <DropdownMenuRadioGroup
+        onValueChange={value => onSetOptions({ effort: value === AUTO_EFFORT ? '' : value })}
+        value={checked}
+      >
+        {autoOffered ? (
+          <DropdownMenuRadioItem
+            className={dropdownMenuRow}
+            onSelect={event => event.preventDefault()}
+            value={AUTO_EFFORT}
+          >
+            {copy.auto}
+          </DropdownMenuRadioItem>
+        ) : null}
+        {effortChoices.map(value => (
+          <DropdownMenuRadioItem
+            className={dropdownMenuRow}
+            key={value}
+            onSelect={event => event.preventDefault()}
+            value={value}
+          >
+            {clamp?.effort === value ? `${copy[value]} (${copy.sendsOnRoute(copy[clamp.wire])})` : copy[value]}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
     </>
   )
 }

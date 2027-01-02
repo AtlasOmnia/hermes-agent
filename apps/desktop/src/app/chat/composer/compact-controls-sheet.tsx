@@ -1,6 +1,5 @@
 import './compact-controls-sheet.css'
 
-import { DEFAULT_REASONING_EFFORT } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
 import { atom } from 'nanostores'
 import { type MouseEvent, type MutableRefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -245,12 +244,14 @@ function resolveModelSummaryLabel({
 }
 
 function resolveEffortSummaryLabel({
+  autoLabel,
   defaultEffort,
   model,
   reasoningEffort,
   reasoningEffortWire,
   reasoningPending
 }: {
+  autoLabel: string
   defaultEffort: string
   model: ChatBarState['model']
   reasoningEffort: string
@@ -261,10 +262,10 @@ function resolveEffortSummaryLabel({
     return null
   }
 
-  return reasoningEffortLabel(
-    reasoningEffort || model.configuredEffort || defaultEffort || DEFAULT_REASONING_EFFORT,
-    reasoningEffortWire
-  )
+  // Same inherited label as the reasoning pill: no level anywhere reads "Auto", not Medium (#137378).
+  const effort = reasoningEffort || model.configuredEffort || defaultEffort
+
+  return reasoningEffortLabel(effort, reasoningEffortWire) || autoLabel
 }
 
 function useCompactControlsSummary({
@@ -312,6 +313,7 @@ function useCompactControlsSummary({
     approvalLabel: yolo ? 'YOLO' : approvalMode ? approvalLabels[approvalMode] : t.shell.approvalMode.unread,
     approvalMode,
     effortLabel: resolveEffortSummaryLabel({
+      autoLabel: t.shell.modelOptions.auto,
       defaultEffort,
       model,
       reasoningEffort,

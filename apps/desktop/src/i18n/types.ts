@@ -3992,6 +3992,8 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       ultrafast: string
       useStandardSpeed: string
       effort: string
+      /** No level set anywhere: none is sent and the route decides (#137378). */
+      auto: string
       minimal: string
       low: string
       medium: string

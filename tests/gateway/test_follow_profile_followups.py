@@ -155,6 +155,44 @@ async def test_a_session_reasoning_pick_wins_over_the_followed_default_after_a_r
 
 
 @pytest.mark.asyncio
+async def test_a_reset_on_a_profile_with_no_level_reports_no_level(home, tmp_path, monkeypatch):
+    """Desktop's Auto row (#137378), on a profile that sets no ``agent.reasoning_effort``: a picked level is
+    reported until ``config.set reasoning reset``, then session.info names no level and the next turn sends
+    none. An empty value is still refused, so the client has to say ``reset``."""
+    from gateway import session_local
+    from gateway.session_local import local_session_info
+    from gateway.session_policy import policy_for_source
+
+    async def reply(event):
+        return 'ok'
+    monkeypatch.setattr(session_local, 'authorize_local_source', lambda runner, source: True)
+    monkeypatch.chdir(tmp_path)
+    _profile(home, 'm', 1, 'k')
+    store, runner, authority, owner = _owner(home)
+    runner._peek_session_state = lambda key: None
+    runner._set_session_reasoning_override = lambda key, value: None
+    runner._apply_reasoning_selection = lambda *args, **kwargs: 'ok'
+    runner._command_handler_table = lambda names: {'reasoning': reply}
+    try:
+        live = await _create_bot_chat(owner, authority, home, 'auto')
+        ref = _ref(authority, live)
+        assert local_session_info(authority, ref)['reasoning_effort'] == ''
+        sid = await _pick_reasoning(owner, authority, live, 'high')
+        assert local_session_info(authority, ref)['reasoning_effort'] == 'high'
+        empty = await owner.dispatch({'id': 'e', 'method': 'config.set', 'params': {
+            'session_id': sid, 'key': 'reasoning', 'value': ''}})
+        assert 'error' in empty and local_session_info(authority, ref)['reasoning_effort'] == 'high', empty
+        answer = await owner.dispatch({'id': 'x', 'method': 'config.set', 'params': {
+            'session_id': sid, 'key': 'reasoning', 'value': 'reset'}})
+        assert answer.get('result', {}).get('value') == 'reset', answer
+        assert local_session_info(authority, ref)['reasoning_effort'] == ''
+        assert policy_for_source(runner, live.source).current_reasoning_config(runner) is None
+    finally:
+        await owner.close()
+        store.close_all_db_handles()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('method,params,expected', [
     ('config.set', {'key': 'reasoning', 'value': 'minimal', 'scope': 'global'}, 'minimal'),
     ('slash.exec', {'command': '/reasoning minimal'}, 'minimal'),

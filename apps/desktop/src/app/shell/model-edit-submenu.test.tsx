@@ -132,6 +132,24 @@ describe('ModelEditSubmenu reports edits without performing them', () => {
     }
   )
 
+  // #137378: with no model override and no profile default, no level is sent. Off must turn
+  // back on to that state, not pin Medium for the chat.
+  it('thinking: turns back on to Auto when nothing configures a level', () => {
+    const onSetOptions = vi.fn()
+    renderSubmenu({
+      defaultEffort: '',
+      effort: 'none',
+      fastControl: { kind: 'none' },
+      onSetOptions,
+      profileEffort: '',
+      reasoning: true
+    })
+
+    fireEvent.click(screen.getByRole('switch'))
+
+    expect(onSetOptions).toHaveBeenCalledWith({ effort: '' })
+  })
+
   it('variant fast: swaps the model only when the row is active', () => {
     const onSelectModel = vi.fn()
     const onSetOptions = vi.fn()
@@ -281,4 +299,68 @@ describe('the effort radio', () => {
     const checked = screen.getAllByRole('menuitemradio').filter(row => row.getAttribute('aria-checked') === 'true')
     expect(checked.map(row => row.textContent)).toEqual(['Low'])
   })
+})
+
+// #137378: '' is a state of its own. With nothing configured for the row, no level is sent
+// and the radio says so; picking Auto reports '' so the owner unpins the chat.
+describe('the Auto effort row', () => {
+  const checked = () =>
+    screen
+      .getAllByRole('menuitemradio')
+      .filter(row => row.getAttribute('aria-checked') === 'true')
+      .map(row => row.textContent)
+
+  it('is the marked row while nothing sets a level, and no level row is', () => {
+    renderSubmenu({
+      defaultEffort: '',
+      effort: '',
+      fastControl: { kind: 'none' },
+      onSetOptions: vi.fn(),
+      profileEffort: '',
+      reasoning: true
+    })
+
+    expect(checked()).toEqual(['Auto'])
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('reports an unpin when picked over a level, and a level when one is picked over it', () => {
+    const onSetOptions = vi.fn()
+    renderSubmenu({
+      defaultEffort: '',
+      effort: 'high',
+      fastControl: { kind: 'none' },
+      onSetOptions,
+      profileEffort: '',
+      reasoning: true
+    })
+
+    expect(checked()).toEqual(['High'])
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Auto' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Low' }))
+
+    expect(onSetOptions.mock.calls).toEqual([[{ effort: '' }], [{ effort: 'low' }]])
+  })
+
+  it.each([
+    { defaultEffort: 'high', marked: ['High'], profileEffort: 'high' },
+    // The model's own override, over a profile with no level.
+    { defaultEffort: 'low', marked: ['Low'], profileEffort: '' },
+    { defaultEffort: 'none', marked: [], profileEffort: '' }
+  ])(
+    'is not offered while a default sets the level ($defaultEffort, $profileEffort)',
+    ({ defaultEffort, marked, profileEffort }) => {
+      renderSubmenu({
+        defaultEffort,
+        effort: '',
+        fastControl: { kind: 'none' },
+        onSetOptions: vi.fn(),
+        profileEffort,
+        reasoning: true
+      })
+
+      expect(screen.queryByRole('menuitemradio', { name: 'Auto' })).toBeNull()
+      expect(checked()).toEqual(marked)
+    }
+  )
 })

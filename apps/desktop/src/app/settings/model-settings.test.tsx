@@ -420,6 +420,26 @@ describe('ModelSettings', () => {
     await waitFor(() => expect(saveHermesConfig).toHaveBeenCalledWith({ agent: { service_tier: 'fast' } }))
   })
 
+  it('shows an empty reasoning default as Auto, not the library default (#137378)', async () => {
+    getHermesConfigRecord.mockResolvedValue({ agent: { reasoning_effort: '', service_tier: 'normal' } })
+    renderModelSettings()
+
+    const reasoning = await screen.findByRole('combobox', { name: 'Reasoning' })
+    await waitFor(() => expect(reasoning.textContent).toBe('Auto'))
+  })
+
+  it('writes the empty value back when Auto is picked over a level (#137378)', async () => {
+    getHermesConfigRecord.mockResolvedValue({ agent: { reasoning_effort: 'high', service_tier: 'normal' } })
+    renderModelSettings()
+
+    const reasoning = await screen.findByRole('combobox', { name: 'Reasoning' })
+    await waitFor(() => expect(reasoning.textContent).toBe('High'))
+    fireEvent.click(reasoning)
+    fireEvent.click(await screen.findByRole('option', { name: 'Auto' }))
+
+    await waitFor(() => expect(saveHermesConfig).toHaveBeenCalledWith({ agent: { reasoning_effort: '' } }))
+  })
+
   it('hides the reasoning/speed defaults when the main model reports no capabilities', async () => {
     getGlobalModelOptions.mockResolvedValueOnce({
       providers: [

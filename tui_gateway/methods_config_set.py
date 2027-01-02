@@ -422,12 +422,18 @@ def _set_reasoning(rid, params, key, value, session):
             if show is not None and session:
                 session["show_reasoning"] = show
             return _kv(rid, key, reported)
+    # The gateway's `/reasoning reset`, session-only as there: the session gives its level back to config.yaml.
+    reset = arg == "reset" and scope != "global" and session is not None
     parsed = parse_reasoning_effort(arg)
     from hermes_cli.reasoning_persistent import persistent_rejection
     refusal = persistent_rejection(arg, *_reasoning_route(session)) if arg == "persistent" else None
-    if parsed is None or refusal:
+    if (parsed is None and not reset) or refusal:
         return _err(rid, 4002, refusal or f"unknown reasoning value: {value}")
-    if scope == "global" or session is None:
+    if reset:  # per-model override, else agent.reasoning_effort, else no level (None: none is sent)
+        session.pop("create_reasoning_override", None)
+        model = str(getattr(session.get("agent"), "model", "") or "")
+        parsed = _load_reasoning_config(model)  # ty: ignore[unresolved-reference]  # rebound from server.py
+    elif scope == "global" or session is None:
         _write_config_key("agent.reasoning_effort", arg)
         if session is not None:
             # /new is a full conversation boundary: session-scoped runtime overrides (/model, /reasoning,

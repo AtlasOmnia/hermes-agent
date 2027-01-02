@@ -91,6 +91,37 @@ class TestConfigSetReasoningSessionScope:
         write_key.assert_not_called()
 
 
+    def test_reset_gives_the_session_level_back_to_config(self) -> None:
+        """Desktop's Auto row (#137378): ``reset`` unpins the session like the gateway's ``/reasoning
+        reset``. The level is config.yaml's again, which is no level at all when it sets none."""
+        for cfg, expected, reported in (
+            ({}, None, ""),
+            ({"agent": {"reasoning_effort": "low"}}, {"enabled": True, "effort": "low"}, "low"),
+        ):
+            agent = _agent(None)
+            session = {"session_key": "k1", "agent": agent}
+            with patch.dict(server._sessions, {"s1": session}, clear=False), \
+                    patch.object(server, "_load_cfg", return_value=cfg), \
+                    patch.object(server, "_write_config_key") as write_key, \
+                    patch.object(server, "_persist_live_session_runtime"), \
+                    patch.object(server, "_emit"):
+                pinned = self._dispatch({"key": "reasoning", "session_id": "s1", "value": "high"})
+                assert "error" not in pinned and session["create_reasoning_override"] == agent.reasoning_config
+                assert _session_info(agent)["reasoning_effort"] == "high"
+                resp = self._dispatch({"key": "reasoning", "session_id": "s1", "value": "reset"})
+            assert resp["result"]["value"] == "reset", resp
+            assert "create_reasoning_override" not in session
+            assert agent.reasoning_config == expected
+            assert _session_info(agent)["reasoning_effort"] == reported
+            write_key.assert_not_called()
+
+    def test_reset_without_a_session_is_refused_and_writes_nothing(self) -> None:
+        with patch.object(server, "_write_config_key") as write_key:
+            for params in ({"key": "reasoning", "value": "reset"},
+                           {"key": "reasoning", "value": "reset", "scope": "global"}):
+                assert "error" in self._dispatch(params)
+        write_key.assert_not_called()
+
     def test_no_session_persists_globally(self) -> None:
         with patch.object(server, "_write_config_key") as write_key:
             resp = self._dispatch({"key": "reasoning", "value": "low"})

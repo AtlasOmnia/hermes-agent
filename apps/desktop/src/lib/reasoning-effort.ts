@@ -58,6 +58,12 @@ export function reasoningEffortLabel(effort: string, wire?: string): string {
   return key ? (SHORT_LABELS[key] ?? effort) : ''
 }
 
+/** No level anywhere (chat, model override, profile default): the request carries no
+ *  `reasoning_effort`, so the route decides. Chrome labels this state ("Auto") and never
+ *  paints the library default as if it were on the wire (#137378). */
+export const inheritsReasoningEffort = (...levels: readonly (null | string | undefined)[]): boolean =>
+  levels.every(level => !normalize(level ?? ''))
+
 /** Thinking is on unless a level explicitly says otherwise; an empty value
  *  means "inherit", so it resolves through `fallback` first. */
 export const isThinkingEnabled = (effort: string, fallback: string = DEFAULT_REASONING_EFFORT): boolean =>

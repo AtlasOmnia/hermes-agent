@@ -1,4 +1,3 @@
-import { DEFAULT_REASONING_EFFORT } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
 import { useEffect } from 'react'
 
@@ -52,12 +51,13 @@ export function ReasoningPill({ disabled, model }: { disabled: boolean; model: C
     return null
   }
 
-  const effort = reasoningEffort || model.configuredEffort || defaultEffort || DEFAULT_REASONING_EFFORT
+  // '' when nothing sets a level: the route decides, and the pill says so instead of naming one (#137378).
+  const effort = reasoningEffort || model.configuredEffort || defaultEffort
   // A clamped pick (`ultra` → `max`) keeps the pill compact ("Ultra→Max") and
   // spells out the CLI's wording in the tooltip, so Ultra is never shown as a
   // distinct wire level the route does not have (#61634).
   const clamp = reasoningEffortClamp(effort, reasoningEffortWire)
-  const label = reasoningEffortLabel(effort, reasoningEffortWire)
+  const label = reasoningEffortLabel(effort, reasoningEffortWire) || copy.auto
 
   // Until the session reports its own effort, the profile default is a guess
   // about to be replaced (#79807). Show the model pill's quiet loader instead.

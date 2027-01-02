@@ -1,5 +1,5 @@
 import type { ModelOptionProvider, ModelOptionsResult } from '@hermes/shared'
-import { DEFAULT_REASONING_EFFORT, REASONING_EFFORT_VALUES } from '@hermes/shared'
+import { REASONING_EFFORT_VALUES } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -450,12 +450,16 @@ interface MainModelDefaultsProps {
   unifiedLayout?: boolean
 }
 
+/** The Select value of an empty `agent.reasoning_effort` (no level sent; the aux draft's sentinel). */
+const INHERIT_EFFORT = '__inherit__'
+
 function mainEffortSelection(raw: string, persistentOffered: boolean) {
   if (raw === 'persistent' && !persistentOffered) {
     return ''
   }
 
-  return raw === 'false' || raw === 'disabled' ? 'none' : raw || DEFAULT_REASONING_EFFORT
+  // An empty value is a state of its own (Auto), not the library default (#137378).
+  return raw === 'false' || raw === 'disabled' ? 'none' : raw || INHERIT_EFFORT
 }
 
 function MainModelDefaults({
@@ -511,11 +515,15 @@ function MainModelDefaults({
       {reasoningSupported && (
         <ListRow
           action={
-            <Select onValueChange={value => void onChange('agent.reasoning_effort', value)} value={effortValue}>
+            <Select
+              onValueChange={value => void onChange('agent.reasoning_effort', value === INHERIT_EFFORT ? '' : value)}
+              value={effortValue}
+            >
               <SelectTrigger aria-label={m.reasoning} className={cn('min-w-28', CONTROL_TEXT)}>
                 <SelectValue placeholder={t.shell.modelOptions.persistent} />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value={INHERIT_EFFORT}>{t.shell.modelOptions.auto}</SelectItem>
                 {offeredEfforts(REASONING_EFFORT_VALUES, mainPersistent).map(value => (
                   <SelectItem key={value} value={value}>
                     {value === 'none' ? m.reasoningOff : t.shell.modelOptions[value]}

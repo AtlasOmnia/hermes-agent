@@ -1,6 +1,5 @@
 import type { ModelOptionProvider, ModelOptionsResult, ModelPricing } from '@hermes/shared'
 import {
-  DEFAULT_REASONING_EFFORT,
   planBlocks,
   providerUsageBasis,
   sectionAt,
@@ -1206,7 +1205,8 @@ function ModelFamilyRow({
     daybreak?.on ? t.shell.modelOptions.daybreak : null,
     contextControl?.on ? contextBudgetLabel(contextControl.tokens) : null,
     (caps?.reasoning ?? true) && (isCurrent ? !current.effortPending : Boolean(effEffort))
-      ? reasoningEffortLabel(effEffort || modelEffort, isCurrent ? current.effortWire : undefined)
+      ? reasoningEffortLabel(effEffort || modelEffort, isCurrent ? current.effortWire : undefined) ||
+        t.shell.modelOptions.auto
       : null
   ].filter((setting): setting is string => Boolean(setting))
 
@@ -1664,5 +1664,6 @@ function useStoreCollapsed(): string[] {
 }
 
 function useDefaultEffort(): string {
-  return useStore($defaultReasoningEffort) || DEFAULT_REASONING_EFFORT
+  // '' stays '': a profile with no level is the inherit state, not Medium (#137378).
+  return useStore($defaultReasoningEffort)
 }
